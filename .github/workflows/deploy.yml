@@ -1,0 +1,27 @@
+name: deploy
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  id-token: write
+  contents: read
+jobs:
+  build-push-deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
+          aws-region: eu-west-1
+      - id: ecr
+        uses: aws-actions/amazon-ecr-login@v2
+      - name: Build, push, deploy
+        run: |
+          IMAGE=${{ steps.ecr.outputs.registry }}/image-processor-lambda
+          docker buildx build --platform linux/amd64 --provenance=false \
+            -t $IMAGE:${{ github.sha }} -t $IMAGE:latest --push .
+          aws lambda update-function-code --function-name image-processor \
+            --image-uri $IMAGE:${{ github.sha }}
+          aws lambda wait function-updated --function-name image-processor
